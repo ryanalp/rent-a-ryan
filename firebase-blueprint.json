@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "Service": {
+      "title": "Service",
+      "description": "A bookable Ryan quest or add-on item stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "price": { "type": "number" },
+        "duration": { "type": "number" },
+        "active": { "type": "boolean" },
+        "category": { "type": "string", "enum": ["hangout", "food", "brain"] },
+        "isAddon": { "type": "boolean" },
+        "displayOrder": { "type": "number" }
+      },
+      "required": ["id", "name", "description", "price", "duration", "active", "category", "isAddon", "displayOrder"]
+    },
+    "AvailabilitySettings": {
+      "title": "AvailabilitySettings",
+      "description": "Centrally configurable availability rules for slot generation and validation.",
+      "type": "object",
+      "properties": {
+        "timezone": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "workingDays": { "type": "array" },
+        "timeWindows": { "type": "array" },
+        "slotIntervalMinutes": { "type": "number" },
+        "unavailableDates": { "type": "array" }
+      },
+      "required": ["timezone", "workingDays", "timeWindows", "slotIntervalMinutes", "unavailableDates"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A confirmed booking document keyed by unique bookingReference (RR-2027-XXXX).",
+      "type": "object",
+      "properties": {
+        "bookingReference": { "type": "string", "pattern": "^RR-2027-[A-Z0-9]{4}$" },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "whatsapp": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "services": { "type": "array" },
+        "bookingDate": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "startTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "endTime": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+        "startMinutes": { "type": "number" },
+        "endMinutes": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "totalDuration": { "type": "number" },
+        "status": { "type": "string", "enum": ["confirmed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bookingReference",
+        "guestName",
+        "whatsapp",
+        "services",
+        "bookingDate",
+        "startTime",
+        "endTime",
+        "startMinutes",
+        "endMinutes",
+        "totalPrice",
+        "totalDuration",
+        "status",
+        "createdAt"
+      ]
+    },
+    "DayLock": {
+      "title": "DayLock",
+      "description": "Per-day lock document used inside Firestore transactions to prevent double bookings atomically.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "bookingCount": { "type": "number" },
+        "reservedSlots": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "bookingCount", "reservedSlots", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Bookable quest catalog (server-read only via Admin SDK)."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "#/entities/AvailabilitySettings" },
+      "description": "Availability configuration document at settings/availability (server-only)."
+    },
+    "/bookings/{bookingReference}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Confirmed customer bookings keyed by RR-2027-XXXX (server-only)."
+    },
+    "/dayLocks/{dateKey}": {
+      "schema": { "$ref": "#/entities/DayLock" },
+      "description": "Per-day atomic transaction lock documents (server-only)."
+    }
+  }
+}

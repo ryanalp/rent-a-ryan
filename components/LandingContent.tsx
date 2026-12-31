@@ -21,21 +21,20 @@ import {
   HOME_STATS,
   IMAGES,
   KNOWN_BUGS,
-  SERVICES,
   formatPKR,
 } from '@/lib/data';
 import { useBooking } from '@/lib/store';
 import { SafeImage } from '@/components/SafeImage';
 
 export function LandingContent() {
-  const { selectedIds, totalPrice, totalMinutes, toggleQuest, openDrawer } = useBooking();
+  const { services, selectedIds, totalPrice, totalMinutes, toggleQuest, openDrawer } = useBooking();
   const [portraitMode, setPortraitMode] = useState<'sprite' | 'irl'>('sprite');
 
-  const primaryQuest = SERVICES.find((s) => s.id === FEATURED_PRIMARY_ID)!;
+  const primaryQuest = services.find((s) => s.id === FEATURED_PRIMARY_ID) || services[0];
   const secondaryQuests = FEATURED_SECONDARY_IDS.map((id) =>
-    SERVICES.find((s) => s.id === id)!
-  ).filter(Boolean);
-  const primaryAdded = selectedIds.includes(primaryQuest.id);
+    services.find((s) => s.id === id)
+  ).filter((s): s is NonNullable<typeof s> => Boolean(s));
+  const primaryAdded = primaryQuest ? selectedIds.includes(primaryQuest.id) : false;
 
   return (
     <main id="top">

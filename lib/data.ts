@@ -63,33 +63,35 @@ export interface TimeSlotOption {
   booked?: boolean;
 }
 
-export type BookingStatus = 'confirmed' | 'completed' | 'cancelled';
+export type BookingStatus = 'confirmed';
+
+export interface BookingServiceSnapshot {
+  id: string;
+  name: string;
+  price: number;
+  duration: number;
+  isAddon?: boolean;
+}
 
 export interface BookingRecord {
-  id: string;
-  ticketCode: string;
-  createdAt: string;
+  bookingReference: string;
   guestName: string;
   whatsapp: string;
-  email?: string;
-  location: string;
-  notes?: string;
-  dateId: string;
+  email?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  services: BookingServiceSnapshot[];
+  bookingDate: string; // YYYY-MM-DD
   dateLabel: string;
-  isoDate: string;
-  timeSlot: string;
-  timeHour24: number;
-  timeMinute: number;
-  items: {
-    id: string;
-    name: string;
-    price: number;
-    duration: string;
-    minutes: number;
-    isAddon?: boolean;
-  }[];
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  startTimeLabel: string;
+  endTimeLabel: string;
+  startMinutes: number;
+  endMinutes: number;
   totalPrice: number;
-  totalMinutes: number;
+  totalDuration: number;
+  timezone: string;
   status: BookingStatus;
 }
 
@@ -513,136 +515,15 @@ export const ACHIEVEMENTS = [
   },
 ];
 
-export const BOOKING_DATES: BookingDateOption[] = [
-  {
-    id: '2027-01-02',
-    dayShort: 'SAT',
-    label: 'Sat, Jan 2',
-    isoDate: '2027-01-02',
-    monthLabel: 'Jan 2',
-    slots: [
-      { time: '11:00 AM PKT', shortTime: '11:00 AM', hour24: 11, minute: 0, booked: true },
-      { time: '2:00 PM PKT', shortTime: '2:00 PM', hour24: 14, minute: 0 },
-      { time: '4:30 PM PKT', shortTime: '4:30 PM', hour24: 16, minute: 30 },
-      { time: '7:00 PM PKT', shortTime: '7:00 PM', hour24: 19, minute: 0 },
-      { time: '9:30 PM PKT', shortTime: '9:30 PM', hour24: 21, minute: 30 },
-    ],
-  },
-  {
-    id: '2027-01-03',
-    dayShort: 'SUN',
-    label: 'Sun, Jan 3',
-    isoDate: '2027-01-03',
-    monthLabel: 'Jan 3',
-    slots: [
-      { time: '12:00 PM PKT', shortTime: '12:00 PM', hour24: 12, minute: 0 },
-      { time: '3:00 PM PKT', shortTime: '3:00 PM', hour24: 15, minute: 0 },
-      { time: '5:30 PM PKT', shortTime: '5:30 PM', hour24: 17, minute: 30 },
-      { time: '8:30 PM PKT', shortTime: '8:30 PM', hour24: 20, minute: 30 },
-    ],
-  },
-  {
-    id: '2027-01-04',
-    dayShort: 'MON',
-    label: 'Mon, Jan 4',
-    isoDate: '2027-01-04',
-    monthLabel: 'Jan 4',
-    disabled: true,
-    disabledReason: 'Asleep',
-    slots: [],
-  },
-  {
-    id: '2027-01-05',
-    dayShort: 'TUE',
-    label: 'Tue, Jan 5',
-    isoDate: '2027-01-05',
-    monthLabel: 'Jan 5',
-    slots: [
-      { time: '4:00 PM PKT', shortTime: '4:00 PM', hour24: 16, minute: 0 },
-      { time: '7:00 PM PKT', shortTime: '7:00 PM', hour24: 19, minute: 0 },
-    ],
-  },
-  {
-    id: '2027-01-08',
-    dayShort: 'FRI',
-    label: 'Fri, Jan 8',
-    isoDate: '2027-01-08',
-    monthLabel: 'Jan 8',
-    slots: [
-      { time: '3:00 PM PKT', shortTime: '3:00 PM', hour24: 15, minute: 0 },
-      { time: '6:00 PM PKT', shortTime: '6:00 PM', hour24: 18, minute: 0 },
-      { time: '9:00 PM PKT', shortTime: '9:00 PM', hour24: 21, minute: 0 },
-    ],
-  },
-  {
-    id: '2027-01-09',
-    dayShort: 'SAT',
-    label: 'Sat, Jan 9',
-    isoDate: '2027-01-09',
-    monthLabel: 'Jan 9',
-    slots: [
-      { time: '1:30 PM PKT', shortTime: '1:30 PM', hour24: 13, minute: 30 },
-      { time: '4:30 PM PKT', shortTime: '4:30 PM', hour24: 16, minute: 30 },
-      { time: '7:30 PM PKT', shortTime: '7:30 PM', hour24: 19, minute: 30 },
-      { time: '10:00 PM PKT', shortTime: '10:00 PM', hour24: 22, minute: 0 },
-    ],
-  },
-  {
-    id: '2027-01-10',
-    dayShort: 'SUN',
-    label: 'Sun, Jan 10',
-    isoDate: '2027-01-10',
-    monthLabel: 'Jan 10',
-    slots: [
-      { time: '2:00 PM PKT', shortTime: '2:00 PM', hour24: 14, minute: 0 },
-      { time: '5:00 PM PKT', shortTime: '5:00 PM', hour24: 17, minute: 0 },
-    ],
-  },
-  {
-    id: '2027-01-11',
-    dayShort: 'MON',
-    label: 'Mon, Jan 11',
-    isoDate: '2027-01-11',
-    monthLabel: 'Jan 11',
-    disabled: true,
-    disabledReason: 'Debugging',
-    slots: [],
-  },
-];
-
-export const RYAN_WHATSAPP_NUMBER = '923001234567';
-
 export function formatPKR(amount: number): string {
   return 'PKR ' + amount.toLocaleString('en-US');
 }
 
-export function generateTicketCode(): string {
-  const num = Math.floor(100 + Math.random() * 900);
-  return `#RYN-2027-${num}`;
-}
-
-export function buildWhatsAppUrl(message: string, phoneNumber?: string): string {
-  const cleaned = (phoneNumber || RYAN_WHATSAPP_NUMBER).replace(/[^\d]/g, '');
-  return `https://wa.me/${cleaned || RYAN_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-}
-
-export function formatBookingWhatsAppMessage(booking: BookingRecord): string {
-  const questsList = booking.items
-    .map((item) => `• ${item.name} (${formatPKR(item.price)})`)
-    .join('\n');
-  return [
-    `Hey Ryan! I just booked you via Rent Ryan 2027`,
-    `Ticket: ${booking.ticketCode}`,
-    `Guest: ${booking.guestName}`,
-    `When: ${booking.dateLabel} · ${booking.timeSlot}`,
-    `Spot: ${booking.location}`,
-    `Quests:\n${questsList}`,
-    `Provisional Total: ${formatPKR(booking.totalPrice)}`,
-    booking.notes ? `Notes: ${booking.notes}` : '',
-    `(Yes, I understand cheesecake is not included and there are zero refunds.)`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+export function formatDurationLabel(minutes: number, isAddon?: boolean): string {
+  if (isAddon || minutes <= 0) return 'Add-on';
+  if (minutes < 60) return `${minutes} min`;
+  const hrs = minutes / 60;
+  return Number.isInteger(hrs) ? `${hrs} hr` : `${hrs.toFixed(1)} hr`;
 }
 
 function pad2(n: number): string {
@@ -650,20 +531,25 @@ function pad2(n: number): string {
 }
 
 export function downloadBookingIcs(booking: BookingRecord): void {
-  const [year, month, day] = booking.isoDate.split('-').map(Number);
-  const start = new Date(Date.UTC(year, month - 1, day, booking.timeHour24 - 5, booking.timeMinute, 0));
-  const durationMins = Math.max(booking.totalMinutes || 60, 30);
-  const end = new Date(start.getTime() + durationMins * 60000);
+  const [year, month, day] = booking.bookingDate.split('-').map(Number);
+  const startHour = Math.floor(booking.startMinutes / 60);
+  const startMinute = booking.startMinutes % 60;
+  const endHour = Math.floor(booking.endMinutes / 60);
+  const endMinute = booking.endMinutes % 60;
+
+  // PKT (Asia/Karachi) is UTC+5 year-round (no DST)
+  const start = new Date(Date.UTC(year, month - 1, day, startHour - 5, startMinute, 0));
+  const end = new Date(Date.UTC(year, month - 1, day, endHour - 5, endMinute, 0));
 
   const fmt = (d: Date) =>
     `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}00Z`;
 
-  const questNames = booking.items.map((i) => i.name).join(', ');
+  const questNames = booking.services.map((i) => i.name).join(', ');
   const description = [
-    `Ticket: ${booking.ticketCode}`,
+    `Booking Ref: ${booking.bookingReference}`,
     `Guest: ${booking.guestName}`,
     `Quests: ${questNames}`,
-    `Provisional Total: ${formatPKR(booking.totalPrice)}`,
+    `Total: ${formatPKR(booking.totalPrice)}`,
     booking.notes ? `Notes: ${booking.notes}` : '',
     'Zero refunds. Cheesecake still not included.',
   ]
@@ -675,12 +561,12 @@ export function downloadBookingIcs(booking: BookingRecord): void {
     'VERSION:2.0',
     'PRODID:-//Rent Ryan 2027//Booking Ticket//EN',
     'BEGIN:VEVENT',
-    `UID:${booking.id}@rentryan2027`,
+    `UID:${booking.bookingReference}@rentryan2027`,
     `DTSTAMP:${fmt(new Date())}`,
     `DTSTART:${fmt(start)}`,
     `DTEND:${fmt(end)}`,
-    `SUMMARY:Rent Ryan 2027 — ${booking.items[0]?.name || 'Quest Session'}`,
-    `LOCATION:${booking.location}`,
+    `SUMMARY:Rent Ryan 2027 — ${booking.services[0]?.name || 'Quest Session'}`,
+    `LOCATION:${booking.location || 'TBD'}`,
     `DESCRIPTION:${description}`,
     'END:VEVENT',
     'END:VCALENDAR',
@@ -690,7 +576,7 @@ export function downloadBookingIcs(booking: BookingRecord): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `rent-ryan-${booking.ticketCode.replace('#', '').toLowerCase()}.ics`;
+  link.download = `rent-ryan-${booking.bookingReference.toLowerCase()}.ics`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

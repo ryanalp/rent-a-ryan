@@ -3,11 +3,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookingRecord,
-  BookingStatus,
   IMAGES,
-  SERVICES,
+  QuestService,
+  SERVICES as FALLBACK_SERVICE_METADATA,
+  formatDurationLabel,
   formatPKR,
-  generateTicketCode,
 } from '@/lib/data';
 
 interface StickerPopupState {
@@ -17,36 +17,33 @@ interface StickerPopupState {
   subtitle: string;
 }
 
-interface CreateBookingInput {
-  guestName: string;
-  whatsapp: string;
-  email?: string;
-  location: string;
-  notes?: string;
-  dateId: string;
-  dateLabel: string;
-  isoDate: string;
-  timeSlot: string;
-  timeHour24: number;
-  timeMinute: number;
-  itemIds?: string[];
+interface RemoteServiceDTO {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  duration: number;
+  active: boolean;
+  category: 'hangout' | 'food' | 'brain';
+  isAddon: boolean;
+  displayOrder: number;
 }
 
 interface BookingContextValue {
   hydrated: boolean;
+  services: QuestService[];
+  servicesLoaded: boolean;
+  addonAdvice: QuestService | undefined;
   selectedIds: string[];
-  selectedItems: typeof SERVICES;
+  selectedItems: QuestService[];
   totalPrice: number;
   totalMinutes: number;
   toggleQuest: (id: string) => void;
   addQuest: (id: string, showFeedback?: boolean) => void;
   removeQuest: (id: string) => void;
   clearInventory: () => void;
-  bookings: BookingRecord[];
   latestBooking: BookingRecord | null;
-  createBooking: (input: CreateBookingInput) => BookingRecord;
-  updateBookingStatus: (id: string, status: BookingStatus) => void;
-  deleteBooking: (id: string) => void;
+  setLatestBooking: (booking: BookingRecord | null) => void;
   isDrawerOpen: boolean;
   openDrawer: () => void;
   closeDrawer: () => void;
@@ -59,22 +56,43 @@ interface BookingContextValue {
   dismissSticker: () => void;
 }
 
-const STORAGE_KEY = 'rentRyanState_v1';
-const LEGACY_BOOKING_KEY = 'rentRyanBooking';
+const INVENTORY_STORAGE_KEY = 'rentRyanInventory_v2';
+const LATEST_BOOKING_SESSION_KEY = 'rentRyanConfirmedBooking_v2';
 
 const BookingContext = createContext<BookingContextValue | null>(null);
 
-interface PersistedState {
-  selectedIds: string[];
-  bookings: BookingRecord[];
-  latestBookingId: string | null;
+function mergeRemoteServices(remote: RemoteServiceDTO[]): QuestService[] {
+  return remote.map((r) => {
+    const meta = FALLBACK_SERVICE_METADATA.find((m) => m.id === r.id);
+    const group =
+      meta?.group || (r.category === 'food' ? 'food' : r.category === 'brain' ? 'brain' : 'just-ryan');
+    return {
+      id: r.id,
+      code: meta?.code || `QUEST_${String(r.displayOrder).padStart(2, '0')} · ${r.category.toUpperCase()}`,
+      name: r.name,
+      price: r.price,
+      duration: r.isAddon || r.duration <= 0 ? 'Add-on' : `${r.duration} min`,
+      shortDuration: formatDurationLabel(r.duration, r.isAddon),
+      minutes: r.duration,
+      category: r.category,
+      group,
+      isAddon: r.isAddon,
+      location: meta?.location || 'TBD',
+      image: meta?.image || IMAGES.ryanPortrait,
+      icon: meta?.icon || 'hand',
+      desc: r.description,
+      included: meta?.included || ['Verified Ryan presence', 'Instant booking ticket'],
+      notIncluded: meta?.notIncluded || ['Refunds of any kind'],
+    };
+  });
 }
 
 export function BookingProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
+  const [services, setServices] = useState<QuestService[]>(FALLBACK_SERVICE_METADATA);
+  const [servicesLoaded, setServicesLoaded] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [latestBookingId, setLatestBookingId] = useState<string | null>(null);
+  const [latestBooking, setLatestBookingState] = useState<BookingRecord | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastVariant, setToastVariant] = useState<'primary' | 'secondary'>('primary');
@@ -83,22 +101,24 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stickerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Hydrate inventory cart and session-confirmed ticket
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as Partial<PersistedState>;
-          if (Array.isArray(parsed.selectedIds)) {
-            setSelectedIds(parsed.selectedIds.filter((id) => SERVICES.some((s) => s.id === id)));
+        const rawCart = localStorage.getItem(INVENTORY_STORAGE_KEY);
+        if (rawCart) {
+          const parsed = JSON.parse(rawCart) as unknown;
+          if (Array.isArray(parsed)) {
+            setSelectedIds(parsed.filter((id): id is string => typeof id === 'string'));
           }
-          if (Array.isArray(parsed.bookings)) {
-            setBookings(parsed.bookings);
-          }
-          if (typeof parsed.latestBookingId === 'string') {
-            setLatestBookingId(parsed.latestBookingId);
+        }
+        const rawTicket = sessionStorage.getItem(LATEST_BOOKING_SESSION_KEY);
+        if (rawTicket) {
+          const parsedTicket = JSON.parse(rawTicket) as BookingRecord;
+          if (parsedTicket && typeof parsedTicket.bookingReference === 'string') {
+            setLatestBookingState(parsedTicket);
           }
         }
       } catch {
@@ -112,25 +132,62 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  // Load authoritative services catalog from Firestore via GET /api/services
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/services', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as { services?: RemoteServiceDTO[] };
+      })
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.services) || data.services.length === 0) {
+          return;
+        }
+        const merged = mergeRemoteServices(data.services);
+        setServices(merged);
+        setSelectedIds((prev) => prev.filter((id) => merged.some((s) => s.id === id)));
+      })
+      .catch(() => {
+        // Keep existing UI metadata if Firestore is not yet configured in preview
+      })
+      .finally(() => {
+        if (!cancelled) setServicesLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Persist only the shopping inventory selection locally (never bookings!)
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const payload: PersistedState = {
-        selectedIds,
-        bookings,
-        latestBookingId,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(selectedIds));
     } catch {
       // Ignore storage quota errors
     }
-  }, [hydrated, selectedIds, bookings, latestBookingId]);
+  }, [hydrated, selectedIds]);
 
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (stickerTimerRef.current) clearTimeout(stickerTimerRef.current);
     };
+  }, []);
+
+  const setLatestBooking = useCallback((booking: BookingRecord | null) => {
+    setLatestBookingState(booking);
+    try {
+      if (booking) {
+        sessionStorage.setItem(LATEST_BOOKING_SESSION_KEY, JSON.stringify(booking));
+      } else {
+        sessionStorage.removeItem(LATEST_BOOKING_SESSION_KEY);
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
   }, []);
 
   const showToast = useCallback((msg: string, variant: 'primary' | 'secondary' = 'primary') => {
@@ -182,8 +239,13 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const selectedItems = useMemo(
-    () => SERVICES.filter((s) => selectedIds.includes(s.id)),
-    [selectedIds]
+    () => services.filter((s) => selectedIds.includes(s.id)),
+    [services, selectedIds]
+  );
+
+  const addonAdvice = useMemo(
+    () => services.find((s) => s.isAddon || s.id === 'advice'),
+    [services]
   );
 
   const totalPrice = useMemo(
@@ -198,7 +260,7 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
 
   const addQuest = useCallback(
     (id: string, showFeedback = true) => {
-      if (!SERVICES.some((s) => s.id === id)) return;
+      if (!services.some((s) => s.id === id)) return;
       setSelectedIds((prev) => {
         if (prev.includes(id)) {
           if (showFeedback) {
@@ -208,10 +270,9 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         }
         const next = [...prev, id];
         if (showFeedback) {
-          const nextTotal = SERVICES.filter((s) => next.includes(s.id)).reduce(
-            (sum, item) => sum + item.price,
-            0
-          );
+          const nextTotal = services
+            .filter((s) => next.includes(s.id))
+            .reduce((sum, item) => sum + item.price, 0);
           const isHeavy = next.length >= 3 || nextTotal >= 5000;
           triggerSticker(isHeavy, nextTotal);
           showToast(
@@ -223,7 +284,7 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast, triggerSticker]
+    [services, showToast, triggerSticker]
   );
 
   const removeQuest = useCallback(
@@ -236,17 +297,16 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
 
   const toggleQuest = useCallback(
     (id: string) => {
-      if (!SERVICES.some((s) => s.id === id)) return;
+      if (!services.some((s) => s.id === id)) return;
       setSelectedIds((prev) => {
         if (prev.includes(id)) {
           showToast('Quest removed from inventory.');
           return prev.filter((item) => item !== id);
         }
         const next = [...prev, id];
-        const nextTotal = SERVICES.filter((s) => next.includes(s.id)).reduce(
-          (sum, item) => sum + item.price,
-          0
-        );
+        const nextTotal = services
+          .filter((s) => next.includes(s.id))
+          .reduce((sum, item) => sum + item.price, 0);
         const isHeavy = next.length >= 3 || nextTotal >= 5000;
         triggerSticker(isHeavy, nextTotal);
         showToast(
@@ -257,86 +317,19 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     },
-    [showToast, triggerSticker]
+    [services, showToast, triggerSticker]
   );
 
   const clearInventory = useCallback(() => {
     setSelectedIds([]);
   }, []);
 
-  const createBooking = useCallback(
-    (input: CreateBookingInput): BookingRecord => {
-      const ids = input.itemIds && input.itemIds.length > 0 ? input.itemIds : selectedIds;
-      const items = SERVICES.filter((s) => ids.includes(s.id)).map((s) => ({
-        id: s.id,
-        name: s.name,
-        price: s.price,
-        duration: s.duration,
-        minutes: s.minutes,
-        isAddon: s.isAddon,
-      }));
-      const total = items.reduce((sum, item) => sum + item.price, 0);
-      const mins = items.reduce((sum, item) => sum + item.minutes, 0);
-      const booking: BookingRecord = {
-        id: `bk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        ticketCode: generateTicketCode(),
-        createdAt: new Date().toISOString(),
-        guestName: input.guestName.trim(),
-        whatsapp: input.whatsapp.trim(),
-        email: input.email?.trim() || undefined,
-        location: input.location.trim() || 'Spot TBD',
-        notes: input.notes?.trim() || undefined,
-        dateId: input.dateId,
-        dateLabel: input.dateLabel,
-        isoDate: input.isoDate,
-        timeSlot: input.timeSlot,
-        timeHour24: input.timeHour24,
-        timeMinute: input.timeMinute,
-        items,
-        totalPrice: total,
-        totalMinutes: mins,
-        status: 'confirmed',
-      };
-      setBookings((prev) => [booking, ...prev]);
-      setLatestBookingId(booking.id);
-      setSelectedIds([]);
-      try {
-        localStorage.setItem(LEGACY_BOOKING_KEY, JSON.stringify(booking));
-      } catch {
-        // Ignore storage write errors
-      }
-      return booking;
-    },
-    [selectedIds]
-  );
-
-  const updateBookingStatus = useCallback(
-    (id: string, status: BookingStatus) => {
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, status } : b)));
-      showToast(`Booking marked as ${status}.`, 'secondary');
-    },
-    [showToast]
-  );
-
-  const deleteBooking = useCallback(
-    (id: string) => {
-      setBookings((prev) => prev.filter((b) => b.id !== id));
-      setLatestBookingId((prev) => (prev === id ? null : prev));
-      showToast('Booking deleted.');
-    },
-    [showToast]
-  );
-
-  const latestBooking = useMemo(() => {
-    if (latestBookingId) {
-      return bookings.find((b) => b.id === latestBookingId) || bookings[0] || null;
-    }
-    return bookings[0] || null;
-  }, [bookings, latestBookingId]);
-
   const value = useMemo<BookingContextValue>(
     () => ({
       hydrated,
+      services,
+      servicesLoaded,
+      addonAdvice,
       selectedIds,
       selectedItems,
       totalPrice,
@@ -345,11 +338,8 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       addQuest,
       removeQuest,
       clearInventory,
-      bookings,
       latestBooking,
-      createBooking,
-      updateBookingStatus,
-      deleteBooking,
+      setLatestBooking,
       isDrawerOpen,
       openDrawer: () => setIsDrawerOpen(true),
       closeDrawer: () => setIsDrawerOpen(false),
@@ -363,6 +353,9 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       hydrated,
+      services,
+      servicesLoaded,
+      addonAdvice,
       selectedIds,
       selectedItems,
       totalPrice,
@@ -371,11 +364,8 @@ export function BookingProvider({ children }: { children: React.ReactNode }) {
       addQuest,
       removeQuest,
       clearInventory,
-      bookings,
       latestBooking,
-      createBooking,
-      updateBookingStatus,
-      deleteBooking,
+      setLatestBooking,
       isDrawerOpen,
       toastMessage,
       toastVariant,

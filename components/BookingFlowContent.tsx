@@ -1,11 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
   Loader2,
   Plus,
@@ -14,34 +15,98 @@ import {
   X,
 } from 'lucide-react';
 import {
-  ADDON_ADVICE,
-  BOOKING_DATES,
+  BookingRecord,
   IMAGES,
-  MAIN_QUESTS,
-  SERVICES,
   formatPKR,
 } from '@/lib/data';
 import { useBooking } from '@/lib/store';
 import { SafeImage } from '@/components/SafeImage';
 
+interface AvailableSlotDTO {
+  startTime: string;
+  endTime: string;
+  startMinutes: number;
+  endMinutes: number;
+  shortLabel: string;
+  label: string;
+}
+
+interface AvailabilityResponse {
+  date: string;
+  timezone: string;
+  timezoneAbbr: string;
+  duration: number;
+  available: boolean;
+  reason: string | null;
+  slots: AvailableSlotDTO[];
+}
+
+function getTodayDateInPKT(): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Karachi',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+function buildQuickDates(startIso: string, count = 8) {
+  const [y, m, d] = startIso.split('-').map(Number);
+  const out: { iso: string; dayShort: string; monthLabel: string; label: string }[] = [];
+  for (let i = 0; i < count; i++) {
+    const dt = new Date(Date.UTC(y, m - 1, d + i, 12, 0, 0));
+    const iso = dt.toISOString().slice(0, 10);
+    const dayShort = new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      timeZone: 'UTC',
+    })
+      .format(dt)
+      .toUpperCase();
+    const monthLabel = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+    const label = new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+    out.push({ iso, dayShort, monthLabel, label });
+  }
+  return out;
+}
+
 export function BookingFlowContent() {
   const router = useRouter();
   const {
     hydrated,
+    services,
+    addonAdvice,
     selectedIds,
     addQuest,
     removeQuest,
-    createBooking,
+    clearInventory,
+    setLatestBooking,
     showToast,
   } = useBooking();
 
-  const firstOpenDate = BOOKING_DATES.find((d) => !d.disabled)!;
-  const defaultSlot =
-    firstOpenDate.slots.find((s) => !s.booked && s.shortTime === '4:30 PM') ||
-    firstOpenDate.slots.find((s) => !s.booked)!;
+  const todayIso = useMemo(() => getTodayDateInPKT(), []);
+  const quickDates = useMemo(() => buildQuickDates(todayIso, 8), [todayIso]);
 
-  const [selectedDateId, setSelectedDateId] = useState(firstOpenDate.id);
-  const [selectedTimeStr, setSelectedTimeStr] = useState(defaultSlot.time);
+  const [selectedDateIso, setSelectedDateIso] = useState(todayIso);
+  const [selectedStartTime, setSelectedStartTime] = useState('');
+  const [slots, setSlots] = useState<AvailableSlotDTO[]>([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [availabilityReason, setAvailabilityReason] = useState<string | null>(null);
+  const [tzLabel, setTzLabel] = useState('PKT');
+
   const [guestName, setGuestName] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [email, setEmail] = useState('');
@@ -51,19 +116,16 @@ export function BookingFlowContent() {
   const [showReview, setShowReview] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const currentDate = useMemo(
-    () => BOOKING_DATES.find((d) => d.id === selectedDateId) || firstOpenDate,
-    [selectedDateId, firstOpenDate]
-  );
-
-  const currentSlot = useMemo(() => {
-    const found = currentDate.slots.find((s) => s.time === selectedTimeStr && !s.booked);
-    return found || currentDate.slots.find((s) => !s.booked) || defaultSlot;
-  }, [currentDate, selectedTimeStr, defaultSlot]);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const effectiveSelectedItems = useMemo(
-    () => SERVICES.filter((s) => selectedIds.includes(s.id)),
-    [selectedIds]
+    () => services.filter((s) => selectedIds.includes(s.id)),
+    [services, selectedIds]
+  );
+
+  const mainQuestsQuick = useMemo(
+    () => services.filter((s) => !s.isAddon).slice(0, 3),
+    [services]
   );
 
   const totalPrice = useMemo(
@@ -76,22 +138,93 @@ export function BookingFlowContent() {
     [effectiveSelectedItems]
   );
 
-  const hasAdviceAddon = selectedIds.includes(ADDON_ADVICE.id);
+  const hasAdviceAddon = addonAdvice ? selectedIds.includes(addonAdvice.id) : false;
 
-  const handleDateChange = (dateId: string) => {
-    const nextDate = BOOKING_DATES.find((d) => d.id === dateId);
-    if (!nextDate || nextDate.disabled) return;
-    setSelectedDateId(dateId);
-    const firstSlot = nextDate.slots.find((s) => !s.booked);
-    if (firstSlot) {
-      setSelectedTimeStr(firstSlot.time);
+  const currentSlot = useMemo(
+    () => slots.find((s) => s.startTime === selectedStartTime) || null,
+    [slots, selectedStartTime]
+  );
+
+  const selectedDateDisplay = useMemo(() => {
+    const match = quickDates.find((d) => d.iso === selectedDateIso);
+    if (match) return match.label;
+    const [y, m, d] = selectedDateIso.split('-').map(Number);
+    if (!y || !m || !d) return selectedDateIso;
+    return new Intl.DateTimeFormat('en-US', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)));
+  }, [quickDates, selectedDateIso]);
+
+  const fetchAvailability = useCallback(async (dateIso: string, durationMins: number) => {
+    if (!dateIso || durationMins <= 0) {
+      setSlots([]);
+      setAvailabilityError(null);
+      setAvailabilityReason(null);
+      return;
     }
-  };
+
+    setAvailabilityLoading(true);
+    setAvailabilityError(null);
+    setAvailabilityReason(null);
+
+    try {
+      const res = await fetch(
+        `/api/availability?date=${encodeURIComponent(dateIso)}&duration=${encodeURIComponent(
+          String(durationMins)
+        )}`,
+        { cache: 'no-store' }
+      );
+      const data = (await res.json()) as AvailabilityResponse & { error?: string };
+
+      if (!res.ok) {
+        setSlots([]);
+        setSelectedStartTime('');
+        setAvailabilityError(data.error || 'Could not load availability for this date.');
+        return;
+      }
+
+      const nextSlots = Array.isArray(data.slots) ? data.slots : [];
+      setSlots(nextSlots);
+      setTzLabel(data.timezoneAbbr || 'PKT');
+      setAvailabilityReason(data.available ? null : data.reason || 'No open slots on this date.');
+      setSelectedStartTime((prev) =>
+        nextSlots.some((s) => s.startTime === prev) ? prev : nextSlots[0]?.startTime || ''
+      );
+    } catch {
+      setSlots([]);
+      setSelectedStartTime('');
+      setAvailabilityError('Unable to reach availability server. Please try again.');
+    } finally {
+      setAvailabilityLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || totalMinutes <= 0) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchAvailability(selectedDateIso, totalMinutes);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hydrated, selectedDateIso, totalMinutes, fetchAvailability]);
 
   const handleOpenReview = () => {
     setFormError(null);
     if (effectiveSelectedItems.length === 0) {
       setFormError('Pick at least one quest on the right before confirming.');
+      return;
+    }
+    if (totalMinutes <= 0) {
+      setFormError('Pick at least one main quest (not just an add-on).');
+      return;
+    }
+    if (!currentSlot) {
+      setFormError('Please select an available time slot first.');
       return;
     }
     if (!guestName.trim()) {
@@ -107,30 +240,60 @@ export function BookingFlowContent() {
       setFormError('That email address looks slightly cursed. Fix it or leave it blank.');
       return;
     }
+
+    // Generate one idempotency key per confirmed attempt to prevent accidental duplicates
+    idempotencyKeyRef.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `idem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+
     setShowReview(true);
   };
 
   const handleFinalConfirm = async () => {
+    if (!currentSlot || isSubmitting) return;
     setIsSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    const created = createBooking({
-      guestName,
-      whatsapp,
-      email,
-      location: location.trim() || 'Second Cup / Cafe TBD',
-      notes,
-      dateId: currentDate.id,
-      dateLabel: currentDate.label,
-      isoDate: currentDate.isoDate,
-      timeSlot: currentSlot.time,
-      timeHour24: currentSlot.hour24,
-      timeMinute: currentSlot.minute,
-      itemIds: effectiveSelectedItems.map((i) => i.id),
-    });
-    setIsSubmitting(false);
-    setShowReview(false);
-    showToast(`Ticket ${created.ticketCode} locked in!`, 'secondary');
-    router.push('/confirmation');
+    setFormError(null);
+
+    try {
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guestName: guestName.trim(),
+          whatsapp: whatsapp.trim(),
+          email: email.trim() || undefined,
+          location: location.trim() || undefined,
+          notes: notes.trim() || undefined,
+          bookingDate: selectedDateIso,
+          startTime: currentSlot.startTime,
+          serviceIds: effectiveSelectedItems.map((i) => i.id),
+          idempotencyKey: idempotencyKeyRef.current || undefined,
+        }),
+      });
+
+      const data = (await res.json()) as { booking?: BookingRecord; error?: string };
+
+      if (!res.ok || !data.booking) {
+        setShowReview(false);
+        setFormError(data.error || 'Could not confirm your booking. Please try again.');
+        if (res.status === 409) {
+          await fetchAvailability(selectedDateIso, totalMinutes);
+        }
+        return;
+      }
+
+      setLatestBooking(data.booking);
+      clearInventory();
+      setShowReview(false);
+      showToast(`Booking ${data.booking.bookingReference} confirmed!`, 'secondary');
+      router.push('/confirmation');
+    } catch {
+      setShowReview(false);
+      setFormError('Network error while saving booking. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -139,7 +302,7 @@ export function BookingFlowContent() {
         {/* Page Title */}
         <div className="flex flex-col gap-2">
           <span className="inline-block w-fit px-3 py-1 rounded-full border border-light-on-surface bg-light-tertiary-container text-light-on-tertiary-container font-mono text-mono-sm">
-            Step 1 &amp; 2 · PKT Timezone
+            Step 1 &amp; 2 · {tzLabel} Timezone
           </span>
           <h1 className="font-display text-display-lg-mobile md:text-headline-lg text-light-on-surface">
             Lock In Your Slot
@@ -155,42 +318,33 @@ export function BookingFlowContent() {
           <div className="lg:col-span-7 flex flex-col gap-6">
             {/* Date Picker Card */}
             <section className="rounded-lg border-2 border-light-on-surface bg-light-surface-container-lowest p-6 retro-card-shadow flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-headline text-headline-md text-light-on-surface">
                   1. Choose a Date
                 </h2>
-                <span className="font-mono text-mono-sm text-light-on-surface-variant">
-                  JAN 2027
-                </span>
+                <label className="inline-flex items-center gap-2 font-mono text-mono-sm text-light-on-surface-variant">
+                  <Calendar className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
+                  <input
+                    type="date"
+                    min={todayIso}
+                    value={selectedDateIso}
+                    onChange={(e) => {
+                      if (e.target.value) setSelectedDateIso(e.target.value);
+                    }}
+                    aria-label="Choose booking date"
+                    className="rounded border-2 border-light-on-surface bg-light-surface-container-low px-2.5 py-1 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </label>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {BOOKING_DATES.map((date) => {
-                  const active = date.id === currentDate.id;
-                  const openCount = date.slots.filter((s) => !s.booked).length;
-                  if (date.disabled) {
-                    return (
-                      <button
-                        key={date.id}
-                        type="button"
-                        disabled
-                        className="p-3 rounded border-2 border-light-outline-variant bg-light-surface-container text-light-on-surface-variant text-left opacity-60 cursor-not-allowed"
-                      >
-                        <span className="block font-mono text-mono-sm">{date.dayShort}</span>
-                        <span className="block font-title text-title-md tabular-nums">
-                          {date.monthLabel}
-                        </span>
-                        <span className="block font-mono text-mono-sm mt-1">
-                          {date.disabledReason || 'Unavailable'}
-                        </span>
-                      </button>
-                    );
-                  }
+                {quickDates.map((date) => {
+                  const active = date.iso === selectedDateIso;
                   return (
                     <button
-                      key={date.id}
+                      key={date.iso}
                       type="button"
-                      onClick={() => handleDateChange(date.id)}
+                      onClick={() => setSelectedDateIso(date.iso)}
                       className={`p-3 rounded border-2 border-light-on-surface text-left transition-colors cursor-pointer ${
                         active
                           ? 'bg-light-primary text-light-on-primary retro-shadow'
@@ -207,13 +361,6 @@ export function BookingFlowContent() {
                       <span className="block font-title text-title-md tabular-nums">
                         {date.monthLabel}
                       </span>
-                      <span
-                        className={`block font-mono text-mono-sm mt-1 tabular-nums ${
-                          active ? 'text-light-on-primary' : 'text-light-secondary'
-                        }`}
-                      >
-                        {openCount} {openCount === 1 ? 'slot' : 'slots'}
-                      </span>
                     </button>
                   );
                 })}
@@ -224,44 +371,58 @@ export function BookingFlowContent() {
             <section className="rounded-lg border-2 border-light-on-surface bg-light-surface-container-lowest p-6 retro-card-shadow flex flex-col gap-4">
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-headline text-headline-md text-light-on-surface">
-                  2. Pick a Time (PKT)
+                  2. Pick a Time ({tzLabel})
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full border border-light-on-surface bg-light-secondary-container text-light-on-secondary-container font-mono text-mono-sm whitespace-nowrap">
-                  UTC+5
+                  {selectedDateDisplay}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {currentDate.slots.map((slot) => {
-                  const active = slot.time === currentSlot.time;
-                  if (slot.booked) {
+              {totalMinutes <= 0 ? (
+                <p className="font-body text-body-sm text-light-on-surface-variant p-4 rounded border-2 border-dashed border-light-outline bg-light-surface-container-low">
+                  Select a quest in your receipt on the right to see live open time slots for that
+                  duration.
+                </p>
+              ) : availabilityLoading ? (
+                <div className="flex items-center gap-2.5 p-4 rounded border-2 border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface-variant">
+                  <Loader2 className="w-4 h-4 animate-spin text-light-primary shrink-0" aria-hidden="true" />
+                  <span>Checking live availability...</span>
+                </div>
+              ) : availabilityError ? (
+                <div
+                  role="alert"
+                  className="p-4 rounded border-2 border-light-error bg-light-error-container text-light-on-error-container flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="font-body text-body-sm">{availabilityError}</p>
+                </div>
+              ) : slots.length === 0 ? (
+                <div className="p-4 rounded border-2 border-dashed border-light-outline bg-light-surface-container-low">
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    {availabilityReason || 'No available time slots left on this date.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {slots.map((slot) => {
+                    const active = slot.startTime === selectedStartTime;
                     return (
                       <button
-                        key={slot.time}
+                        key={slot.startTime}
                         type="button"
-                        disabled
-                        className="px-4 py-3 rounded border-2 border-light-outline-variant bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm opacity-60 cursor-not-allowed tabular-nums"
+                        onClick={() => setSelectedStartTime(slot.startTime)}
+                        className={`px-4 py-3 rounded border-2 border-light-on-surface font-mono text-mono-md tabular-nums transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-light-primary text-light-on-primary retro-shadow'
+                            : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-tertiary-container'
+                        }`}
                       >
-                        {slot.shortTime} (Booked)
+                        {slot.shortLabel}
                       </button>
                     );
-                  }
-                  return (
-                    <button
-                      key={slot.time}
-                      type="button"
-                      onClick={() => setSelectedTimeStr(slot.time)}
-                      className={`px-4 py-3 rounded border-2 border-light-on-surface font-mono text-mono-md tabular-nums transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-light-primary text-light-on-primary retro-shadow'
-                          : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-tertiary-container'
-                      }`}
-                    >
-                      {slot.shortTime}
-                    </button>
-                  );
-                })}
-              </div>
+                  })}
+                </div>
+              )}
             </section>
 
             {/* Guest Details Form */}
@@ -285,6 +446,7 @@ export function BookingFlowContent() {
                     <input
                       type="text"
                       required
+                      maxLength={100}
                       placeholder="e.g. Ayesha"
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
@@ -299,6 +461,7 @@ export function BookingFlowContent() {
                     <input
                       type="tel"
                       required
+                      maxLength={24}
                       placeholder="+92 300 1234567"
                       value={whatsapp}
                       onChange={(e) => setWhatsapp(e.target.value)}
@@ -314,6 +477,7 @@ export function BookingFlowContent() {
                     </span>
                     <input
                       type="email"
+                      maxLength={160}
                       placeholder="you@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -327,6 +491,7 @@ export function BookingFlowContent() {
                     </span>
                     <input
                       type="text"
+                      maxLength={160}
                       placeholder="e.g. Second Cup, Gulberg"
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
@@ -341,6 +506,7 @@ export function BookingFlowContent() {
                   </span>
                   <textarea
                     rows={2}
+                    maxLength={500}
                     placeholder="Anything Ryan should mentally prepare for..."
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
@@ -375,7 +541,7 @@ export function BookingFlowContent() {
                       No quests in your inventory yet. Quick-add one below or browse the full board:
                     </p>
                     <div className="flex flex-col gap-2">
-                      {MAIN_QUESTS.slice(0, 3).map((q) => (
+                      {mainQuestsQuick.map((q) => (
                         <button
                           key={q.id}
                           type="button"
@@ -393,7 +559,7 @@ export function BookingFlowContent() {
                       ))}
                     </div>
                     <Link
-                      href="/#quests"
+                      href="/quests"
                       className="font-label text-label-md text-light-primary underline underline-offset-4 text-center"
                     >
                       Browse all 10 quests
@@ -431,18 +597,18 @@ export function BookingFlowContent() {
                 )}
 
                 {/* Quick Add-On Upsell */}
-                {effectiveSelectedItems.length > 0 && !hasAdviceAddon && (
+                {effectiveSelectedItems.length > 0 && addonAdvice && !hasAdviceAddon && (
                   <button
                     type="button"
-                    onClick={() => addQuest(ADDON_ADVICE.id, false)}
+                    onClick={() => addQuest(addonAdvice.id, false)}
                     className="p-3 rounded border border-dashed border-lavender-ink bg-lavender-soft/60 hover:bg-lavender-soft flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2 font-body text-body-sm text-lavender-ink min-w-0">
                       <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">Add Unsolicited life advice (add-on)</span>
+                      <span className="truncate">Add {addonAdvice.name}</span>
                     </span>
                     <span className="font-mono text-mono-sm text-lavender-ink tabular-nums shrink-0">
-                      +{formatPKR(ADDON_ADVICE.price)}
+                      +{formatPKR(addonAdvice.price)}
                     </span>
                   </button>
                 )}
@@ -453,7 +619,9 @@ export function BookingFlowContent() {
                 <div className="flex justify-between font-body text-body-sm gap-2">
                   <span className="text-light-on-surface-variant">Selected Slot</span>
                   <span className="font-mono text-mono-sm text-light-on-surface tabular-nums text-right">
-                    {currentDate.label} · {currentSlot.time}
+                    {currentSlot
+                      ? `${selectedDateDisplay} · ${currentSlot.label}`
+                      : `${selectedDateDisplay} · Pick a time`}
                   </span>
                 </div>
                 <div className="flex justify-between font-body text-body-sm gap-2">
@@ -491,14 +659,15 @@ export function BookingFlowContent() {
               <button
                 type="button"
                 onClick={handleOpenReview}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded border-2 border-light-on-surface bg-light-primary text-light-on-primary font-label text-label-lg retro-shadow retro-press hover:bg-light-primary-container transition-colors cursor-pointer whitespace-nowrap"
+                disabled={availabilityLoading}
+                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded border-2 border-light-on-surface bg-light-primary text-light-on-primary font-label text-label-lg retro-shadow retro-press hover:bg-light-primary-container transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 <Ticket className="w-5 h-5 shrink-0" aria-hidden="true" />
                 <span>Review &amp; Confirm Booking</span>
               </button>
 
               <p className="font-mono text-mono-sm text-light-on-surface-variant text-center">
-                Generates your instant ticket + WhatsApp handoff. Zero refunds.
+                Saves your slot atomically and generates your instant ticket. Zero refunds.
               </p>
             </div>
           </aside>
@@ -507,7 +676,7 @@ export function BookingFlowContent() {
 
       {/* Review & Confirm Modal */}
       <AnimatePresence>
-        {showReview && (
+        {showReview && currentSlot && (
           <motion.div
             key="review-backdrop"
             initial={{ opacity: 0 }}
@@ -564,13 +733,13 @@ export function BookingFlowContent() {
                     DATE &amp; TIME
                   </span>
                   <p className="font-mono text-mono-sm text-light-on-surface tabular-nums">
-                    {currentDate.label} · {currentSlot.time}
+                    {selectedDateDisplay} · {currentSlot.label}
                   </p>
                 </div>
                 <div>
                   <span className="font-mono text-mono-sm text-light-on-surface-variant">SPOT</span>
                   <p className="font-body text-body-sm text-light-on-surface">
-                    {location.trim() || 'Second Cup / Cafe TBD'}
+                    {location.trim() || 'Spot TBD'}
                   </p>
                 </div>
               </div>

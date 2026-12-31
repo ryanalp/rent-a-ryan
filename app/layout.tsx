@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Analytics } from '@vercel/analytics/next';
 import { Pixelify_Sans, Plus_Jakarta_Sans, Red_Hat_Mono } from 'next/font/google';
 import './globals.css';
 import { BookingProvider } from '@/lib/store';
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <ReactionToast />
           <StickerPopOverlay />
         </BookingProvider>
+        <Analytics />
       </body>
     </html>
   );

@@ -11,17 +11,13 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  MessageCircle,
   Plus,
   PlusCircle,
   XCircle,
 } from 'lucide-react';
 import {
-  ADDON_ADVICE,
   QUEST_GROUPS,
   QuestService,
-  SERVICES,
-  buildWhatsAppUrl,
   formatPKR,
 } from '@/lib/data';
 import { useBooking } from '@/lib/store';
@@ -33,11 +29,20 @@ interface QuestCatalogContentProps {
 
 export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentProps) {
   const router = useRouter();
-  const { selectedIds, totalPrice, totalMinutes, toggleQuest, addQuest, openDrawer, showToast } =
-    useBooking();
+  const {
+    services,
+    addonAdvice,
+    selectedIds,
+    totalPrice,
+    totalMinutes,
+    toggleQuest,
+    addQuest,
+    openDrawer,
+    showToast,
+  } = useBooking();
 
   const validInitial =
-    initialExpandedId && SERVICES.some((s) => s.id === initialExpandedId)
+    initialExpandedId && services.some((s) => s.id === initialExpandedId)
       ? initialExpandedId
       : null;
 
@@ -65,16 +70,16 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
 
   const handleBookFromDetail = (quest: QuestService) => {
     addQuest(quest.id, false);
-    if (!quest.isAddon && addonMap[quest.id]) {
-      addQuest(ADDON_ADVICE.id, false);
+    if (!quest.isAddon && addonMap[quest.id] && addonAdvice) {
+      addQuest(addonAdvice.id, false);
     }
     router.push('/booking');
   };
 
   const handleAddFromDetail = (quest: QuestService) => {
     addQuest(quest.id, true);
-    if (!quest.isAddon && addonMap[quest.id]) {
-      addQuest(ADDON_ADVICE.id, false);
+    if (!quest.isAddon && addonMap[quest.id] && addonAdvice) {
+      addQuest(addonAdvice.id, false);
       showToast(`Added "${quest.name}" + Life Advice add-on to inventory.`);
     }
   };
@@ -141,7 +146,7 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
         {/* Grouped Quest Catalog */}
         <div className="flex flex-col gap-12">
           {QUEST_GROUPS.map((group) => {
-            const items = SERVICES.filter((s) => s.group === group.id);
+            const items = services.filter((s) => s.group === group.id);
             return (
               <section key={group.id} aria-labelledby={`group-${group.id}`}>
                 <h2
@@ -157,10 +162,7 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
                     const isAdded = selectedIds.includes(quest.id);
                     const includeAddon = Boolean(addonMap[quest.id]);
                     const computedTotal =
-                      quest.price + (!quest.isAddon && includeAddon ? ADDON_ADVICE.price : 0);
-                    const whatsappAskUrl = buildWhatsAppUrl(
-                      `Hey Ryan, quick question about "${quest.name}" (${formatPKR(quest.price)}): `
-                    );
+                      quest.price + (!quest.isAddon && includeAddon && addonAdvice ? addonAdvice.price : 0);
 
                     return (
                       <article
@@ -369,7 +371,7 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
                                       </div>
                                     </div>
 
-                                    {!quest.isAddon && (
+                                    {!quest.isAddon && addonAdvice && (
                                       <label className="p-4 rounded-md border-2 border-light-on-surface bg-light-surface-container-low flex items-center justify-between gap-4 cursor-pointer hover:bg-light-tertiary-container/30 transition-colors">
                                         <div className="flex items-center gap-3">
                                           <input
@@ -382,7 +384,7 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
                                           />
                                           <div>
                                             <p className="font-title text-title-md text-light-on-surface">
-                                              {ADDON_ADVICE.name}
+                                              {addonAdvice.name}
                                             </p>
                                             <p className="font-body text-body-sm text-light-on-surface-variant">
                                               He gives it regardless, but now it is on the receipt.
@@ -390,7 +392,7 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
                                           </div>
                                         </div>
                                         <span className="font-mono text-mono-md text-light-primary tabular-nums shrink-0">
-                                          +{formatPKR(ADDON_ADVICE.price)}
+                                          +{formatPKR(addonAdvice.price)}
                                         </span>
                                       </label>
                                     )}
@@ -427,19 +429,6 @@ export function QuestCatalogContent({ initialExpandedId }: QuestCatalogContentPr
                                           <span>Add to Inventory</span>
                                         </button>
                                       </div>
-
-                                      <a
-                                        href={whatsappAskUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded border-2 border-light-on-surface bg-light-secondary-container text-light-on-secondary-container font-label text-label-md hover:opacity-90 transition-opacity"
-                                      >
-                                        <MessageCircle
-                                          className="w-4 h-4 shrink-0"
-                                          aria-hidden="true"
-                                        />
-                                        <span>Ask Ryan a Question on WhatsApp</span>
-                                      </a>
                                     </div>
                                   </div>
                                 </div>

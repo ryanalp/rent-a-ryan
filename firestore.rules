@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Rent Ryan 2027 — Firestore Security Rules
+// All reads and writes are handled exclusively on the server via the Firebase Admin SDK
+// inside Next.js API routes. Client SDK access is fully locked down.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Services catalog — server-mediated via GET /api/services
+    match /services/{serviceId} {
+      allow read, write: if false;
+    }
+
+    // Availability settings — private server-side config
+    match /settings/{docId} {
+      allow read, write: if false;
+    }
+
+    // Bookings — contains customer PII; server-only via Admin SDK
+    match /bookings/{bookingReference} {
+      allow read, write: if false;
+    }
+
+    // Atomic per-day slot locks — server-only transaction guards
+    match /dayLocks/{dateKey} {
+      allow read, write: if false;
+    }
+  }
+}
