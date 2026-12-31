@@ -1,0 +1,6 @@
+{
+  "name": "Rent Ryan 2027",
+  "description": "Your favourite person, now available for booking. Pick quests, lock in a time slot in PKT, and get an instant confirmation ticket.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

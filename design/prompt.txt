@@ -1,0 +1,87 @@
+Build a complete, responsive Next.js website called Rent Ryan 2027 — a humorous personal booking platform where friends, cousins and visitors can book experiences and activities with Ryan.
+IMPORTANT: Use my existing Stitch design as the primary visual reference. Preserve its colour palette, typography, visual identity, stickers, illustrations and overall aesthetic. Do not replace it with a generic SaaS template or redesign it from scratch.
+Product concept
+Visitors can browse Ryan's available services, select one or multiple experiences, choose a date and available time slot, enter their details and receive a booking confirmation.
+The website should feel like a playful retro videogame-inspired experience mixed with a polished, modern booking platform. It should be funny, self-aware and full of personality without looking childish or sacrificing usability.
+Main pages and features
+
+
+Homepage
+
+
+Distinctive hero section introducing Rent Ryan 2027.
+
+Ryan's character/profile section.
+
+Featured services presented as quests or game items.
+
+How booking works.
+
+Short, humorous FAQ section.
+
+Clear booking calls to action.
+
+Services
+
+
+Display services with descriptions, prices and durations.
+
+Allow visitors to select multiple services.
+
+Show a running total.
+
+Distinguish add-ons from regular services.
+
+Booking
+
+
+Interactive date calendar.
+
+Available time-slot selection.
+
+Customer details: name and WhatsApp number, with optional email and notes.
+
+Booking summary and total price.
+
+Review and confirm screen.
+
+Clear loading, success and error states.
+
+Confirmation
+
+
+A fun, game-style booking confirmation ticket.
+
+Unique booking reference placeholder.
+
+Booking details and selected services.
+
+WhatsApp handoff button with prefilled booking information.
+
+Add-to-calendar option.
+
+Ryan's profile
+
+
+RPG-style character profile.
+
+HP bar and humorous stats such as Rizz, Aura, Yapping, Social Battery, Academic Weapon and Cheesecake Enthusiasm.
+
+Special abilities, weaknesses, inventory and achievements.
+
+Keep this playful and consistent with the existing design.
+
+Admin
+
+
+A simple, separate password-protected booking dashboard design.
+
+Upcoming and past bookings.
+
+Booking details and quick WhatsApp contact links.
+Technical requirements
+
+
+Use Next.js and TypeScript.
+
+Build reusable You can hotlink images from the html
