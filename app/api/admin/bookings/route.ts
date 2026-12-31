@@ -9,7 +9,13 @@ import {
   buildAdminCustomerEmailLink,
   buildAdminCustomerWhatsAppLink,
 } from '@/lib/server/booking-utils';
-import { FirebaseConfigError, getAdminDb, isFirebaseConfigured } from '@/lib/server/firebase-admin';
+import {
+  FIRESTORE_PERMISSION_ERROR_MESSAGE,
+  FirebaseConfigError,
+  getAdminDb,
+  isFirebaseConfigured,
+  isFirestorePermissionDeniedError,
+} from '@/lib/server/firebase-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -168,6 +174,13 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     if (err instanceof FirebaseConfigError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+    if (isFirestorePermissionDeniedError(err)) {
+      console.warn('GET /api/admin/bookings: Firestore access denied (check IAM or service account env vars).');
+      return NextResponse.json(
+        { error: FIRESTORE_PERMISSION_ERROR_MESSAGE },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
     console.error('GET /api/admin/bookings failed:', err);
     return NextResponse.json(

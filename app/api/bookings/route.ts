@@ -13,7 +13,13 @@ import {
   validateSlotAgainstSettings,
 } from '@/lib/server/availability';
 import { generateBookingReference, normalizePhoneDigits } from '@/lib/server/booking-utils';
-import { FirebaseConfigError, getAdminDb, isFirebaseConfigured } from '@/lib/server/firebase-admin';
+import {
+  FIRESTORE_PERMISSION_ERROR_MESSAGE,
+  FirebaseConfigError,
+  getAdminDb,
+  isFirebaseConfigured,
+  isFirestorePermissionDeniedError,
+} from '@/lib/server/firebase-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -346,6 +352,13 @@ export async function POST(req: NextRequest) {
     }
     if (err instanceof FirebaseConfigError) {
       return NextResponse.json({ error: err.message }, { status: 503 });
+    }
+    if (isFirestorePermissionDeniedError(err)) {
+      console.warn('POST /api/bookings: Firestore access denied (check IAM or service account env vars).');
+      return NextResponse.json(
+        { error: FIRESTORE_PERMISSION_ERROR_MESSAGE },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } }
+      );
     }
     console.error('POST /api/bookings failed:', err);
     return NextResponse.json(

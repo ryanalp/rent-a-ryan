@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
@@ -8,9 +9,19 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
  *   FIREBASE_PROJECT_ID=... FIREBASE_CLIENT_EMAIL=... FIREBASE_PRIVATE_KEY=... node scripts/seed.mjs
  */
 
-const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+let fileConfig = {};
+try {
+  fileConfig = JSON.parse(readFileSync(new URL('../firebase-applet-config.json', import.meta.url), 'utf8'));
+} catch {
+  // Optional when running purely from environment variables
+}
+
+const projectId = process.env.FIREBASE_PROJECT_ID?.trim() || fileConfig.projectId;
 const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
 const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY?.trim();
+const rawDatabaseId =
+  process.env.FIREBASE_DATABASE_ID?.trim() || fileConfig.firestoreDatabaseId?.trim();
+const databaseId = rawDatabaseId && rawDatabaseId !== '(default)' ? rawDatabaseId : undefined;
 
 if (!projectId || !clientEmail || !rawPrivateKey) {
   console.error(
@@ -25,9 +36,10 @@ const app = getApps().length
   ? getApps()[0]
   : initializeApp({
       credential: cert({ projectId, clientEmail, privateKey }),
+      projectId,
     });
 
-const db = getFirestore(app);
+const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 
 const INITIAL_SERVICES = [
   {
