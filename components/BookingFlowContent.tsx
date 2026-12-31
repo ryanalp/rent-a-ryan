@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
-  Calendar,
   CheckCircle2,
   Loader2,
   Plus,
@@ -21,6 +20,7 @@ import {
 } from '@/lib/data';
 import { useBooking } from '@/lib/store';
 import { SafeImage } from '@/components/SafeImage';
+import { DateCalendar } from '@/components/DateCalendar';
 
 interface AvailableSlotDTO {
   startTime: string;
@@ -54,34 +54,6 @@ function getTodayDateInPKT(): string {
   }
 }
 
-function buildQuickDates(startIso: string, count = 8) {
-  const [y, m, d] = startIso.split('-').map(Number);
-  const out: { iso: string; dayShort: string; monthLabel: string; label: string }[] = [];
-  for (let i = 0; i < count; i++) {
-    const dt = new Date(Date.UTC(y, m - 1, d + i, 12, 0, 0));
-    const iso = dt.toISOString().slice(0, 10);
-    const dayShort = new Intl.DateTimeFormat('en-US', {
-      weekday: 'short',
-      timeZone: 'UTC',
-    })
-      .format(dt)
-      .toUpperCase();
-    const monthLabel = new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).format(dt);
-    const label = new Intl.DateTimeFormat('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    }).format(dt);
-    out.push({ iso, dayShort, monthLabel, label });
-  }
-  return out;
-}
-
 export function BookingFlowContent() {
   const router = useRouter();
   const {
@@ -97,7 +69,6 @@ export function BookingFlowContent() {
   } = useBooking();
 
   const todayIso = useMemo(() => getTodayDateInPKT(), []);
-  const quickDates = useMemo(() => buildQuickDates(todayIso, 8), [todayIso]);
 
   const [selectedDateIso, setSelectedDateIso] = useState(todayIso);
   const [selectedStartTime, setSelectedStartTime] = useState('');
@@ -146,8 +117,6 @@ export function BookingFlowContent() {
   );
 
   const selectedDateDisplay = useMemo(() => {
-    const match = quickDates.find((d) => d.iso === selectedDateIso);
-    if (match) return match.label;
     const [y, m, d] = selectedDateIso.split('-').map(Number);
     if (!y || !m || !d) return selectedDateIso;
     return new Intl.DateTimeFormat('en-US', {
@@ -156,7 +125,7 @@ export function BookingFlowContent() {
       day: 'numeric',
       timeZone: 'UTC',
     }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)));
-  }, [quickDates, selectedDateIso]);
+  }, [selectedDateIso]);
 
   const fetchAvailability = useCallback(async (dateIso: string, durationMins: number) => {
     if (!dateIso || durationMins <= 0) {
@@ -318,53 +287,14 @@ export function BookingFlowContent() {
           <div className="lg:col-span-7 flex flex-col gap-6">
             {/* Date Picker Card */}
             <section className="rounded-lg border-2 border-light-on-surface bg-light-surface-container-lowest p-6 retro-card-shadow flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-headline text-headline-md text-light-on-surface">
-                  1. Choose a Date
-                </h2>
-                <label className="inline-flex items-center gap-2 font-mono text-mono-sm text-light-on-surface-variant">
-                  <Calendar className="w-4 h-4 text-light-primary shrink-0" aria-hidden="true" />
-                  <input
-                    type="date"
-                    min={todayIso}
-                    value={selectedDateIso}
-                    onChange={(e) => {
-                      if (e.target.value) setSelectedDateIso(e.target.value);
-                    }}
-                    aria-label="Choose booking date"
-                    className="rounded border-2 border-light-on-surface bg-light-surface-container-low px-2.5 py-1 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {quickDates.map((date) => {
-                  const active = date.iso === selectedDateIso;
-                  return (
-                    <button
-                      key={date.iso}
-                      type="button"
-                      onClick={() => setSelectedDateIso(date.iso)}
-                      className={`p-3 rounded border-2 border-light-on-surface text-left transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-light-primary text-light-on-primary retro-shadow'
-                          : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-tertiary-container'
-                      }`}
-                    >
-                      <span
-                        className={`block font-mono text-mono-sm ${
-                          active ? 'opacity-90' : 'text-light-on-surface-variant'
-                        }`}
-                      >
-                        {date.dayShort}
-                      </span>
-                      <span className="block font-title text-title-md tabular-nums">
-                        {date.monthLabel}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <h2 className="font-headline text-headline-md text-light-on-surface">
+                1. Choose a Date
+              </h2>
+              <DateCalendar
+                todayIso={todayIso}
+                selectedIso={selectedDateIso}
+                onSelect={setSelectedDateIso}
+              />
             </section>
 
             {/* Time Slot Picker Card */}
